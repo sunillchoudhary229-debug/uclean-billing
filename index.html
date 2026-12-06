@@ -108,6 +108,7 @@ nav button.on{color:var(--blue)}
   <input id="q" type="search" placeholder="Search name, phone or bill number">
   <div class="chips scroll" id="chips"></div>
   <div id="olist"></div>
+  <button id="binBtn" style="width:100%;margin-top:14px">Recycle bin</button>
 </section>
 
 <section class="view" id="v-today">
@@ -174,7 +175,7 @@ const amt=it=>Math.round((+it.q||0)*(+it.r||0));
 const fq=it=>{if(it.u!=='kg')return '× '+it.q;const g=Math.round((+it.q||0)*1000),k=Math.floor(g/1000),r=g%1000;return (k?k+' kg':'')+(k&&r?' ':'')+(r?r+' g':'')||'0 kg'};
 const DEF={name:'Laundry',phone:'',address:'',upi:'',days:2,note:'Thank you! Please bring this bill when collecting.',prices:[]};
 
-const S={settings:{...DEF},orders:[],customers:{}};
+const S={settings:{...DEF},orders:[],customers:{},bin:[]};
 let db=null,local=false;
 const B={svc:'',cart:[],pay:'cash'};
 let view='bill',filter='active',P=null,pDirty=false;
@@ -187,11 +188,11 @@ const LK='laundry-billing-v1';
 function saveLocal(){try{localStorage.setItem(LK,JSON.stringify(S))}catch(e){}}
 function errMsg(e){return e&&/JWT|auth/i.test(e.message||'')?'Please log in again.':'Could not save. Check internet and try again.'}
 async function putOrder(o){
-  if(local){const i=S.orders.findIndex(x=>x.no===o.no);if(i>=0)S.orders[i]=o;else S.orders.unshift(o);saveLocal();renderAll();return true}
+  if(local){apply('orders/o'+o.no,o,true);saveLocal();renderAll();return true}
   try{await db.doc('orders/o'+o.no).set(o);return true}catch(e){toast(errMsg(e));return false}
 }
 async function delOrder(no){
-  if(local){S.orders=S.orders.filter(x=>x.no!==no);saveLocal();renderAll();return}
+  if(local){apply('orders/o'+no,null,true);saveLocal();renderAll();return}
   try{await db.doc('orders/o'+no).delete()}catch(e){toast(errMsg(e))}
 }
 async function putCust(c){
@@ -265,7 +266,7 @@ $('#saveBill').addEventListener('click',async()=>{
   if(phone&&phone.length!==10)return toast('Phone number should be 10 digits');
   if(!phone&&!name)return toast('Enter customer phone or name');
   const t=billTotals(),now=Date.now();
-  const no=S.orders.reduce((m,o)=>Math.max(m,+o.no||0),1000)+1;
+  const no=[...S.orders,...S.bin].reduce((m,o)=>Math.max(m,+o.no||0),1000)+1;
   const o={no,phone,name,items:B.cart.map(c=>({n:c.n,s:c.s,r:c.r,u:c.u,q:c.q})),sub:t.sub,disc:t.disc,total:t.total,
     pays:B.pay==='later'||!t.total?[]:[{a:t.total,m:B.pay,t:now}],status:'Received',created:now,due:$('#due').value||plusDays(S.settings.days),hist:[{s:'Received',t:now}]};
   $('#saveBill').disabled=true;
@@ -296,7 +297,7 @@ function showOrder(o,fresh){
   <div class="acts" style="margin-top:8px"><button data-pdf="${o.no}">Download PDF</button><button data-print="${o.no}">Print</button></div>
   ${b?`<h3 style="margin-top:16px">Collect ${rs(b)}</h3><div class="acts" style="margin-top:8px"><button class="pri" data-pay="cash" data-no="${o.no}">Cash</button><button class="pri" data-pay="upi" data-no="${o.no}">UPI</button></div>`:''}
   <h3 style="margin-top:16px">Status</h3><div class="seg" style="grid-template-columns:repeat(4,minmax(0,1fr))">${ST.map(s=>`<button data-st="${s}" data-no="${o.no}" class="${o.status===s?'on':''}" style="font-size:14px;padding:4px">${s}</button>`).join('')}</div>
-  <button data-del="${o.no}" style="color:var(--red);width:100%">Delete this bill</button>`);
+  <button data-del="${o.no}" style="color:var(--red);width:100%;margin-top:14px">Delete this bill</button>`);
 }
 async function setStatus(o,s){
   if(o.status===s)return;const n={...o,status:s,hist:[...(o.hist||[]),{s,t:Date.now()}]};
@@ -318,8 +319,22 @@ $('#mod').addEventListener('click',async e=>{
   if(d.pay)collect(find(d.no),d.pay,false);
   if(d.st)setStatus(find(d.no),d.st);
   if(d.hand){const o=find(d.no);if(d.hand==='later'){if(await putOrder({...o,status:'Delivered',deliveredAt:Date.now(),hist:[...(o.hist||[]),{s:'Delivered',t:Date.now()}]}))closeModal()}else collect(o,d.hand,true)}
-  if(d.del){if(t.dataset.sure){await delOrder(+d.del);closeModal();toast('Bill deleted')}else{t.dataset.sure=1;t.textContent='Tap again to delete'}}
+  if(d.del){if(t.dataset.sure){const o=find(d.del);if(await putOrder({...o,binAt:Date.now()})){closeModal();toast('Bill #'+o.no+' moved to Recycle bin')}}else{t.dataset.sure=1;t.textContent='Tap again to move to Recycle bin'}}
+  if(d.restore){const o=S.bin.find(x=>x.no===+d.restore);if(o){const n={...o};delete n.binAt;if(await putOrder(n)){toast('Bill #'+o.no+' restored');showBin()}}}
+  if(d.forever){if(t.dataset.sure){await delOrder(+d.forever);toast('Deleted forever');showBin()}else{t.dataset.sure=1;t.textContent='Tap again, cannot undo'}}
+  if(d.empty!==undefined){if(t.dataset.sure){for(const o of [...S.bin])await delOrder(o.no);toast('Recycle bin emptied');showBin()}else{t.dataset.sure=1;t.textContent='Tap again to delete all forever'}}
 });
+
+function showBin(){
+  const L=S.bin||[];
+  modal(`<div class="acts" style="align-items:center"><h3 style="flex:3">Recycle bin</h3><button data-close style="flex:0 0 auto">Close</button></div>
+  <div class="hint">Deleted bills stay here until you delete them forever. They are not counted in totals or backups.</div>
+  ${L.length?L.map(o=>`<div class="card"><div class="top"><b>#${o.no}</b><span class="nm">${esc(o.name||o.phone||'Customer')}</span></div>
+  <div class="meta">${rs(o.total)} · made ${esc(nice(ld(o.created)))} · deleted ${esc(nice(ld(o.binAt)))}</div>
+  <div class="acts"><button class="pri" data-restore="${o.no}">Restore</button><button data-forever="${o.no}" style="color:var(--red)">Delete forever</button></div></div>`).join('')
+  +`<button data-empty style="color:var(--red);width:100%;margin-top:10px">Empty Recycle bin (${L.length})</button>`:'<div class="empty">Recycle bin is empty</div>'}`);
+}
+$('#binBtn').addEventListener('click',showBin);
 
 /* ---------- bill document ---------- */
 function shortText(o){const b=bal(o);return 'Hi '+(o.name||'')+', thank you for choosing '+S.settings.name+'. Your bill #'+o.no+' is attached. Total '+rs(o.total)+(b?', balance due '+rs(b):', fully paid')+'. Delivery: '+nice(o.due)+'.'}
@@ -393,6 +408,7 @@ function renderOrders(){
   let L=S.orders.filter(FILT[filter][1]);
   if(q)L=L.filter(o=>String(o.no).includes(q)||(o.phone||'').includes(q)||(o.name||'').toLowerCase().includes(q));
   if(['active','ready','late','dueToday'].includes(filter))L=[...L].sort((a,b)=>(a.due||'').localeCompare(b.due||'')||a.no-b.no);
+  $('#binBtn').textContent='Recycle bin'+(S.bin.length?' ('+S.bin.length+')':'');
   $('#olist').innerHTML=L.length?L.slice(0,150).map(card).join(''):'<div class="empty">No bills here</div>';
 }
 $('#q').addEventListener('input',renderOrders);
@@ -431,7 +447,7 @@ $('#dayList').addEventListener('click',cardClick);
 $('#copyRep').addEventListener('click',()=>{const x=dayData();copy(`*${S.settings.name} · ${nice(x.d)}*\nBills made: ${x.made.length}\nBilled: ${rs(x.billed)}\nCollected: ${rs(x.cash+x.upi)} (Cash ${rs(x.cash)}, UPI ${rs(x.upi)})\nDelivered: ${x.deliv}\nPending payments: ${rs(x.pend)} (${x.pendN} bills)\nReady for pickup: ${x.ready}\nLate: ${x.late}`)});
 
 /* ---------- backup ---------- */
-async function allOrders(){if(!sb)return S.orders;const rows=await fetchRows(q=>q.eq('col','orders'));const m=new Map(rows.map(r=>[r.path,r.data]));for(const w of Q)if(w.path.startsWith('orders/')){if(w.data)m.set(w.path,w.data);else m.delete(w.path)}return [...m.values()].sort((a,b)=>a.created-b.created)}
+async function allOrders(){if(!sb)return S.orders;const rows=await fetchRows(q=>q.eq('col','orders'));const m=new Map(rows.map(r=>[r.path,r.data]));for(const w of Q)if(w.path.startsWith('orders/')){if(w.data)m.set(w.path,w.data);else m.delete(w.path)}return [...m.values()].filter(o=>!o.binAt).sort((a,b)=>a.created-b.created)}
 function dl(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
 const csvq=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
 function bkInfo(){let t=0;try{t=+localStorage.getItem('laundry-last-backup')||0}catch(e){}const d=t?Math.floor((Date.now()-t)/864e5):null;$('#bkInfo').innerHTML=d===null?'<span class="due">No backup taken on this device yet.</span> Take one every week.':d>=7?`<span class="due">Last backup ${d} days ago.</span> Take a new one.`:`Last backup ${d?d+' days ago':'today'}.`}
@@ -479,7 +495,7 @@ $('#day').value=today();$('#due').value=plusDays(2);renderAll();
 
 function loadScript(u){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
 function startLocal(){
-  local=true;try{const j=JSON.parse(localStorage.getItem(LK)||'null');if(j){S.settings={...DEF,...j.settings};S.orders=j.orders||[];S.customers=j.customers||{}}}catch(e){}
+  local=true;try{const j=JSON.parse(localStorage.getItem(LK)||'null');if(j){S.settings={...DEF,...j.settings};S.orders=[];S.bin=[];for(const o of [...(j.orders||[]),...(j.bin||[])])apply('orders/o'+o.no,o,true);S.customers=j.customers||{}}}catch(e){}
   $('#sync').textContent='This device only';banner('Saving on this phone only. Online saving is not set up yet.');
   $('#due').value=plusDays(S.settings.days);renderAll();
 }
@@ -489,10 +505,10 @@ let Q=[];try{Q=JSON.parse(localStorage.getItem(QK)||'[]')}catch(e){Q=[]}
 const saveQ=()=>{try{localStorage.setItem(QK,JSON.stringify(Q))}catch(e){}};
 function syncLabel(t){$('#sync').textContent=t||(Q.length?(navigator.onLine?'Uploading '+Q.length+'…':'Offline · '+Q.length+' waiting'):(navigator.onLine?'Saved online':'Offline'))}
 function saveCache(){try{localStorage.setItem(CK,JSON.stringify(S))}catch(e){}}
-const isOpen=o=>o.status!=='Delivered'||bal(o)>0;
+const isOpen=o=>!!o.binAt||o.status!=='Delivered'||bal(o)>0;
 function apply(path,data,quiet){
   const col=path.split('/')[0],id=path.slice(col.length+1);
-  if(col==='orders'){S.orders=S.orders.filter(o=>'o'+o.no!==id);if(data)S.orders.push(data);S.orders.sort((a,b)=>b.created-a.created)}
+  if(col==='orders'){S.orders=S.orders.filter(o=>'o'+o.no!==id);S.bin=(S.bin||[]).filter(o=>'o'+o.no!==id);if(data)(data.binAt?S.bin:S.orders).push(data);S.orders.sort((a,b)=>b.created-a.created);S.bin.sort((a,b)=>b.binAt-a.binAt)}
   else if(col==='customers'){if(data)S.customers[id]=data;else delete S.customers[id]}
   else if(path==='settings/shop'){S.settings={...DEF,...(data||{})}}
   if(!quiet){renderAll();saveCache()}
@@ -511,15 +527,15 @@ async function fetchRows(build){const rows=[];for(let f=0;;f+=1000){const{data,e
 async function loadAll(){
   const since=new Date(Date.now()-DAYS*864e5).toISOString();
   const rows=await fetchRows(q=>q.or(`col.neq.orders,updated_at.gte.${since},data->>open.eq.true`));
-  S.orders=[];S.customers={};S.settings={...DEF};for(const r of rows)apply(r.path,r.data,true);
+  S.orders=[];S.bin=[];S.customers={};S.settings={...DEF};for(const r of rows)apply(r.path,r.data,true);
   for(const w of Q)apply(w.path,w.data,true);
   if(view==='prices'&&!pDirty)fillShop();
   banner('');syncLabel();renderAll();saveCache();
 }
-async function fetchMore(build){if(!sb||!navigator.onLine)return 0;try{const rows=await fetchRows(build);let n=0;for(const r of rows){if(!S.orders.some(o=>'orders/o'+o.no===r.path)){apply(r.path,r.data,true);n++}}if(n)renderAll();return n}catch(e){return 0}}
+async function fetchMore(build){if(!sb||!navigator.onLine)return 0;try{const rows=await fetchRows(build);let n=0;for(const r of rows){if(![...S.orders,...S.bin].some(o=>'orders/o'+o.no===r.path)){apply(r.path,r.data,true);n++}}if(n)renderAll();return n}catch(e){return 0}}
 let firstLoad=true,searchT=null;
 async function startOnline(){
-  try{const c=JSON.parse(localStorage.getItem(CK)||'null');if(c){S.settings={...DEF,...c.settings};S.orders=c.orders||[];S.customers=c.customers||{};for(const w of Q)apply(w.path,w.data,true);renderAll()}}catch(e){}
+  try{const c=JSON.parse(localStorage.getItem(CK)||'null');if(c){S.settings={...DEF,...c.settings};S.orders=[];S.bin=[];for(const o of [...(c.orders||[]),...(c.bin||[])])apply('orders/o'+o.no,o,true);S.customers=c.customers||{};for(const w of Q)apply(w.path,w.data,true);renderAll()}}catch(e){}
   try{await loadAll()}catch(e){banner(navigator.onLine?'Could not load latest bills. Showing saved copy.':'No internet. You can still make bills; they upload later.');syncLabel()}
   if(firstLoad){$('#due').value=plusDays(S.settings.days);firstLoad=false}
   flush();
