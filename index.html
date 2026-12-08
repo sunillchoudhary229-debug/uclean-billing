@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Laundry Billing</title>
+<title>U Clean</title>
+<meta name="theme-color" content="#003a25">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -82,7 +85,7 @@ nav button.on{color:var(--blue)}
 body.rider nav,body.rider .view:not(#v-rider){display:none!important}body.rider{padding-bottom:20px}
 #v-rider .tabs{margin:4px 0 12px}
 </style></head><body>
-<header><img id="logo" alt="" style="display:none;height:44px;width:auto;border-radius:8px;background:#fff;padding:3px"><h1 id="shopName">Laundry<small>Billing counter</small></h1><span id="sync">Loading…</span></header>
+<header><img id="logo" alt="" style="display:none;height:44px;width:auto;border-radius:8px;background:#fff;padding:3px"><h1 id="shopName">Laundry<small>Billing counter</small></h1><button id="instBtn" style="display:none;min-height:36px;padding:4px 12px;font-size:14px;background:#7bbb43;border-color:#7bbb43;color:#003a25">Install app</button><span id="sync">Loading…</span></header>
 <main>
 <div class="note" id="banner"></div>
 
@@ -141,8 +144,8 @@ body.rider nav,body.rider .view:not(#v-rider){display:none!important}body.rider{
   <div id="hdDone"></div>
   <h2>Delivery staff</h2>
   <label>Names (comma between names, up to 4-5 people)<input id="riders" placeholder="Ravi, Sonu, Aman, Raju"></label>
-  <div class="acts" style="margin-top:8px"><button class="pri" id="saveRiders">Save names</button><button id="copyRider">Copy delivery staff link</button></div>
-  <div class="hint">Delivery staff open this link on their phone and log in with the shop email and password (or a separate delivery login).</div>
+  <div class="acts" style="margin-top:8px"><button class="pri" id="saveRiders">Save names</button><button id="copyRider">Copy Delivery app link</button></div>
+  <div class="hint">Send this link to delivery staff. They open it in Chrome, tap Install app, then log in with the shop email and password.</div>
 </section>
 
 <section class="view" id="v-rider">
@@ -211,7 +214,8 @@ const fq=it=>{if(it.u!=='kg')return '× '+it.q;const g=Math.round((+it.q||0)*100
 const DEF={name:'Laundry',phone:'',address:'',upi:'',days:2,note:'Thank you! Please bring this bill when collecting.',prices:[]};
 
 const S={settings:{...DEF},orders:[],customers:{},bin:[],pickups:{}};
-const RIDER=new URLSearchParams(location.search).has('delivery');
+const RIDER=new URLSearchParams(location.search).has('delivery')||/\/delivery\/?$/.test(location.pathname)||/\/delivery\/index\.html$/.test(location.pathname);
+const ROOT=/\/delivery\/(index\.html)?$/.test(location.pathname)?'../':'';
 let db=null,local=false;
 const B={svc:'',cart:[],pay:'cash',pcsSet:false};
 let view='bill',filter='active',P=null,pDirty=false;
@@ -570,7 +574,7 @@ $('#v-delivery').addEventListener('click',async e=>{const t=e.target.closest('bu
   if(d.mkbill){const p=S.pickups[d.mkbill];if(!p)return;go('bill');resetBill();B.pick=p.id;$('#phone').value=p.phone||'';$('#cname').value=p.name||'';$('#hd').checked=true;$('#hdAddr').value=p.addr||'';$('#hdMap').value=p.map||'';$('#hdBox').classList.add('on');custHint();toast('Add the items, then Save bill')}
   if(d.rmpick){if(t.dataset.sure){await delPick(d.rmpick);toast('Pickup cancelled')}else{t.dataset.sure=1;t.textContent='Tap again to cancel'}}});
 $('#saveRiders').addEventListener('click',async()=>{const v=$('#riders').value.split(',').map(x=>x.trim()).filter(Boolean).join(', ');if(await putSettings({...S.settings,riders:v}))toast('Names saved')});
-$('#copyRider').addEventListener('click',()=>copy(location.origin+location.pathname+'?delivery'));
+$('#copyRider').addEventListener('click',()=>copy(location.origin+location.pathname.replace(/[^/]*$/,'')+'delivery/'));
 
 /* rider page */
 let RT='pick';
@@ -687,7 +691,10 @@ function showLogin(){
   modal(`<h3>Log in to the shop</h3><p class="hint">Use the shop email and password.</p><form id="lf"><label>Email<input id="le" type="email" autocomplete="username" required></label><label style="margin-top:8px">Password<input id="lp" type="password" autocomplete="current-password" required></label><button class="pri big" style="margin-top:12px">Log in</button></form>`);
   $('#lf').addEventListener('submit',async e=>{e.preventDefault();const{error}=await sb.auth.signInWithPassword({email:$('#le').value.trim(),password:$('#lp').value});if(error)toast('Wrong email or password')});
 }
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+let instEvt=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEvt=e;$('#instBtn').style.display='inline-flex'});
+$('#instBtn').addEventListener('click',async()=>{if(!instEvt)return;instEvt.prompt();await instEvt.userChoice.catch(()=>{});instEvt=null;$('#instBtn').style.display='none'});
+addEventListener('appinstalled',()=>{$('#instBtn').style.display='none';toast('App installed. Open it from your home screen.')});
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register(ROOT+'sw.js').catch(()=>{});
 (async()=>{
   loadJsPDF().catch(()=>{});
   if(!SUPABASE_URL||!SUPABASE_KEY)return startLocal();
