@@ -218,7 +218,7 @@ const RIDER=new URLSearchParams(location.search).has('delivery')||/\/delivery\/?
 const ROOT=/\/delivery\/(index\.html)?$/.test(location.pathname)?'../':'';
 let db=null,local=false;
 const B={svc:'',cart:[],pay:'cash',pcsSet:false};
-let view='bill',filter='active',P=null,pDirty=false;
+let view='bill',filter='active',P=null,pDirty=false,olim=150;
 
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2600)}
 function banner(t){const e=$('#banner');e.textContent=t||'';e.style.display=t?'block':'none'}
@@ -462,10 +462,11 @@ function renderOrders(){
   if(q)L=L.filter(o=>String(o.no).includes(q)||(o.phone||'').includes(q)||(o.name||'').toLowerCase().includes(q));
   if(['active','ready','late','dueToday'].includes(filter))L=[...L].sort((a,b)=>(a.due||'').localeCompare(b.due||'')||a.no-b.no);
   $('#binBtn').textContent='Recycle bin'+(S.bin.length?' ('+S.bin.length+')':'');
-  $('#olist').innerHTML=L.length?L.slice(0,150).map(card).join(''):'<div class="empty">No bills here</div>';
+  $('#olist').innerHTML=L.length?L.slice(0,olim).map(card).join('')+(L.length>olim?`<button id="moreO" style="width:100%;margin-top:8px">Show more (${L.length-olim} left)</button>`:''):'<div class="empty">No bills here</div>';
 }
-$('#q').addEventListener('input',renderOrders);
-$('#chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;filter=b.dataset.f;renderOrders()});
+$('#q').addEventListener('input',()=>{olim=150;renderOrders()});
+$('#olist').addEventListener('click',e=>{if(e.target.id==='moreO'){olim+=150;renderOrders()}});
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;filter=b.dataset.f;olim=150;renderOrders()});
 function handOver(o){
   const b=bal(o);
   if(!b)return setStatus(o,'Delivered').then(()=>toast('#'+o.no+' delivered'));
@@ -665,13 +666,21 @@ setInterval(()=>{if(Q.length&&navigator.onLine)flush()},20000);
 function queue(path,data){if(path.startsWith('orders/')&&data)data={...data,open:isOpen(data)};if(path.startsWith('pickups/')&&data)data={...data,open:data.status!=='billed'};Q=Q.filter(w=>w.path!==path);Q.push({path,data});saveQ();apply(path,data);syncLabel();flush()}
 function sbDoc(path){return{set:async d=>queue(path,d),delete:async()=>queue(path,null)}}
 async function fetchRows(build){const rows=[];for(let f=0;;f+=1000){const{data,error}=await build(sb.from('docs').select('path,data')).order('path').range(f,f+999);if(error)throw error;rows.push(...data);if(data.length<1000)break}return rows}
+let lastSync=null,lastFull=0;
+async function loadChanges(){
+  if(!lastSync||Date.now()-lastFull>6*36e5)return loadAll();
+  const rows=[];for(let f=0;;f+=1000){const{data,error}=await sb.from('docs').select('path,data,updated_at').gt('updated_at',lastSync).order('updated_at').range(f,f+999);if(error)throw error;rows.push(...data);if(data.length<1000)break}
+  for(const r of rows){if(!Q.some(w=>w.path===r.path))apply(r.path,r.data,true);if(r.updated_at>lastSync)lastSync=r.updated_at}
+  if(rows.length){renderAll();saveCache()}banner('');syncLabel();
+}
 async function loadAll(){
+  const t0=new Date(Date.now()-120e3).toISOString();
   const since=new Date(Date.now()-DAYS*864e5).toISOString();
   const rows=await fetchRows(q=>q.or(`col.in.(settings,customers),updated_at.gte.${since},data->>open.eq.true`));
   S.orders=[];S.bin=[];S.pickups={};S.customers={};S.settings={...DEF};for(const r of rows)apply(r.path,r.data,true);
   for(const w of Q)apply(w.path,w.data,true);
   if(view==='prices'&&!pDirty)fillShop();
-  banner('');syncLabel();renderAll();saveCache();
+  banner('');syncLabel();renderAll();saveCache();lastSync=t0;lastFull=Date.now();
 }
 async function fetchMore(build){if(!sb||!navigator.onLine)return 0;try{const rows=await fetchRows(build);let n=0;for(const r of rows){if(![...S.orders,...S.bin].some(o=>'orders/o'+o.no===r.path)){apply(r.path,r.data,true);n++}}if(n)renderAll();return n}catch(e){return 0}}
 let firstLoad=true,searchT=null;
@@ -681,7 +690,7 @@ async function startOnline(){
   if(firstLoad){$('#due').value=plusDays(S.settings.days);firstLoad=false}
   flush();
   sb.channel('docs').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{if(p.eventType==='DELETE'){if(p.old&&p.old.path)apply(p.old.path,null)}else if(p.new&&p.new.path&&!Q.some(w=>w.path===p.new.path))apply(p.new.path,p.new.data)}).subscribe();
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){flush();loadAll().catch(()=>{})}});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){flush();loadChanges().catch(()=>{})}});
   addEventListener('online',()=>{syncLabel();flush().then(()=>loadAll().catch(()=>{}))});
   addEventListener('offline',()=>syncLabel());
   $('#q').addEventListener('input',()=>{clearTimeout(searchT);const q=$('#q').value.trim();if(q.length<3)return;searchT=setTimeout(()=>{const n=+q;fetchMore(b=>/^\d{4,}$/.test(q)&&q.length<10?b.eq('path','orders/o'+q):/^\d+$/.test(q)?b.eq('col','orders').ilike('data->>phone','%'+q+'%'):b.eq('col','orders').ilike('data->>name','%'+q.replace(/[%_,()]/g,'')+'%'))},500)});
