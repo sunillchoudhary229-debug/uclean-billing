@@ -84,7 +84,8 @@ nav button.on{color:var(--blue)}
 .st-wait{background:#fff3cd;color:#7a5600}.st-pick{background:#dff3d3;color:#1d5a12}.st-done{background:var(--soft);color:var(--mute)}
 body.rider nav,body.rider .view:not(#v-rider){display:none!important}body.rider{padding-bottom:20px}
 #v-rider .tabs{margin:4px 0 12px}
-</style></head><body>
+</style><style id="tagcss"></style>
+</head><body>
 <header><img id="logo" alt="" style="display:none;height:44px;width:auto;border-radius:8px;background:#fff;padding:3px"><h1 id="shopName">Laundry<small>Billing counter</small></h1><button id="instBtn" style="display:none;min-height:36px;padding:4px 12px;font-size:14px;background:#7bbb43;border-color:#7bbb43;color:#003a25">Install app</button><span id="sync">Loading…</span></header>
 <main>
 <div class="note" id="banner"></div>
@@ -161,6 +162,7 @@ body.rider nav,body.rider .view:not(#v-rider){display:none!important}body.rider{
     <label>Address<input id="sAddr"></label><label>UPI ID (shown on bill)<input id="sUpi" placeholder="shop@upi"></label>
     <label>Shop logo (photo)<input id="sLogo" type="file" accept="image/*"></label><div style="align-self:end"><button id="rmLogo" type="button">Remove logo</button></div>
     <label>Ready in (days)<input id="sDays" type="number" min="0" inputmode="numeric"></label><label>Line at end of bill<input id="sNote"></label>
+    <label>Tag width (mm)<input id="sTagW" type="number" min="20" max="110" inputmode="numeric" placeholder="50"></label><label>Tag height (mm)<input id="sTagH" type="number" min="10" max="100" inputmode="numeric" placeholder="25"></label>
   </div>
   <button class="pri" id="saveShop" style="margin-top:10px">Save shop details</button>
   <h2>Price list</h2>
@@ -328,6 +330,23 @@ $('#saveBill').addEventListener('click',async()=>{
 });
 
 /* ---------- order modal ---------- */
+function tagModal(o){const n=Math.max(1,pcsOf(o));$('#tagcss').textContent=TAGCSS(+S.settings.tagW||50,+S.settings.tagH||25)+'.tagprev{margin:10px 0;display:flex;justify-content:center}.tagprev .tg{border:1px dashed #888;border-radius:4px}';
+  modal(`<div class="acts" style="align-items:center"><h3 style="flex:3">Clothes tags · #${o.no}</h3><button data-close style="flex:0 0 auto">Close</button></div>
+  <p>One tag for each piece. Each tag shows the bill number, name, piece number and delivery date.</p>
+  <label>How many tags<input id="tagN" type="number" min="1" max="300" inputmode="numeric" value="${n}"></label>
+  <div class="tagprev">${tagHtml(o,1,n)}</div>
+  <button class="pri big" data-tags-go="${o.no}" style="width:100%;margin-top:10px">Print tags</button>
+  <div class="hint">In the print window choose the TSC printer, Margins: None, Scale: 100.</div>`)}
+function tagHtml(o,i,n){const ph=(o.phone||'').slice(-4);
+  return `<div class="tg"><div class="tr"><b class="tno">#${o.no}</b><b class="tpc">${i}/${n}</b></div><div class="tnm">${esc(o.name||'Customer')}</div><div class="tr tsm"><span>Due ${esc(nice(o.due))}</span><span>${ph?'..'+esc(ph):''}</span></div></div>`}
+const TAGCSS=(w,h)=>`.tg{width:${w}mm;height:${h}mm;box-sizing:border-box;padding:1.2mm 2mm;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;font-family:Arial,Helvetica,sans-serif;color:#000;background:#fff}
+.tr{display:flex;justify-content:space-between;align-items:baseline;gap:2mm}.tno{font-size:${Math.max(10,h*0.62)}pt;line-height:1}.tpc{font-size:${Math.max(9,h*0.5)}pt;line-height:1}
+.tnm{font-size:${Math.max(7,h*0.4)}pt;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tsm{font-size:${Math.max(6,h*0.27)}pt}`;
+function printTags(o,n){const w=+S.settings.tagW||50,h=+S.settings.tagH||25;
+  const html=`<!doctype html><html><head><meta charset="utf-8"><title>Tags #${o.no}</title><style>@page{size:${w}mm ${h}mm;margin:0}html,body{margin:0;padding:0}${TAGCSS(w,h)}.tg{page-break-after:always;break-after:page}</style></head><body>${Array.from({length:n},(_,k)=>tagHtml(o,k+1,n)).join('')}</body></html>`;
+  const f=document.createElement('iframe');f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';document.body.appendChild(f);
+  f.onload=()=>{setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(e){toast('Could not open print')}setTimeout(()=>f.remove(),60000)},200)};
+  f.srcdoc=html}
 function modal(h){$('#mod').innerHTML=h;$('#ov').classList.add('on')}
 function closeModal(){$('#ov').classList.remove('on')}
 $('#ov').addEventListener('click',e=>{if($('#lf'))return;if(e.target.id==='ov'||e.target.closest('[data-close]'))closeModal()});
@@ -347,6 +366,7 @@ function showOrder(o,fresh){
   ${b?`<div class="r due"><span>Balance due</span><span>${rs(b)}</span></div>`:''}</div>
   <div class="acts">${o.phone?`<button class="wa big" data-share="${o.no}">Send bill on WhatsApp</button>`:''}</div>
   <div class="acts" style="margin-top:8px"><button data-pdf="${o.no}">Download PDF</button><button data-print="${o.no}">Print</button></div>
+  <div class="acts" style="margin-top:8px"><button class="pri" data-tags="${o.no}">Print clothes tags (${Math.max(1,pcsOf(o))})</button></div>
   ${b?`<h3 style="margin-top:16px">Collect ${rs(b)}</h3><div class="acts" style="margin-top:8px"><button class="pri" data-pay="cash" data-no="${o.no}">Cash</button><button class="pri" data-pay="upi" data-no="${o.no}">UPI</button></div>`:''}
   <h3 style="margin-top:16px">Status</h3><div class="seg" style="grid-template-columns:repeat(4,minmax(0,1fr))">${ST.map(s=>`<button data-st="${s}" data-no="${o.no}" class="${o.status===s?'on':''}" style="font-size:14px;padding:4px">${s}</button>`).join('')}</div>
   <button data-del="${o.no}" style="color:var(--red);width:100%;margin-top:14px">Delete this bill</button>`);
@@ -368,6 +388,8 @@ $('#mod').addEventListener('click',async e=>{
   if(d.share)shareBill(find(d.share),t);
   if(d.pdf)downloadPdf(find(d.pdf));
   if(d.print)window.print();
+  if(d.tags)tagModal(find(d.tags));
+  if(d.tagsGo){const n=Math.min(300,Math.max(1,Math.round(+$('#tagN').value||0)));printTags(find(d.tagsGo),n)}
   if(d.pay)collect(find(d.no),d.pay,false);
   if(d.st)setStatus(find(d.no),d.st);
   if(d.hand){const o=find(d.no);if(d.hand==='later'){if(await putOrder({...o,status:'Delivered',deliveredAt:Date.now(),hist:[...(o.hist||[]),{s:'Delivered',t:Date.now()}]}))closeModal()}else collect(o,d.hand,true)}
@@ -606,7 +628,7 @@ $('#mod').addEventListener('click',async e=>{const t=e.target.closest('button[da
   if(await putOrder(n)){closeModal();toast('#'+o.no+' delivered'+(m==='later'?', added to khata':''))}});
 
 /* ---------- prices & shop ---------- */
-function fillShop(){const s=S.settings;$('#sName').value=s.name||'';$('#sPhone').value=s.phone||'';$('#sAddr').value=s.address||'';$('#sUpi').value=s.upi||'';$('#sDays').value=s.days??2;$('#sNote').value=s.note||''}
+function fillShop(){const s=S.settings;$('#sName').value=s.name||'';$('#sPhone').value=s.phone||'';$('#sAddr').value=s.address||'';$('#sUpi').value=s.upi||'';$('#sDays').value=s.days??2;$('#sNote').value=s.note||'';$('#sTagW').value=s.tagW||50;$('#sTagH').value=s.tagH||25}
 function renderPrices(){
   if(!pDirty)P=(S.settings.prices||[]).map(p=>({...p}));
   const sv=[];for(const p of P)if(!sv.includes(p.s))sv.push(p.s);
@@ -622,7 +644,7 @@ $('#addP').addEventListener('click',()=>{const s=$('#nSvc').value.trim(),n=$('#n
 $('#saveP').addEventListener('click',async()=>{if(await putSettings({...S.settings,prices:P.filter(p=>p.n)})){pDirty=false;toast('Price list saved')}});
 $('#sLogo').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=async()=>{const s=Math.min(1,240/im.naturalHeight,600/im.naturalWidth),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*s);c.height=Math.round(im.naturalHeight*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(im.src);if(await putSettings({...S.settings,logo:c.toDataURL('image/png')}))toast('Logo saved')};im.onerror=()=>toast('Could not read this image');im.src=URL.createObjectURL(f)});
 $('#rmLogo').addEventListener('click',async()=>{if(await putSettings({...S.settings,logo:''}))toast('Logo removed')});
-$('#saveShop').addEventListener('click',async()=>{const s={...S.settings,name:$('#sName').value.trim()||'Laundry',phone:$('#sPhone').value.trim(),address:$('#sAddr').value.trim(),upi:$('#sUpi').value.trim(),days:Math.max(0,+$('#sDays').value||0),note:$('#sNote').value.trim()};if(await putSettings(s))toast('Shop details saved')});
+$('#saveShop').addEventListener('click',async()=>{const s={...S.settings,name:$('#sName').value.trim()||'Laundry',phone:$('#sPhone').value.trim(),address:$('#sAddr').value.trim(),upi:$('#sUpi').value.trim(),days:Math.max(0,+$('#sDays').value||0),note:$('#sNote').value.trim(),tagW:Math.min(110,Math.max(20,+$('#sTagW').value||50)),tagH:Math.min(100,Math.max(10,+$('#sTagH').value||25))};if(await putSettings(s))toast('Shop details saved')});
 
 /* ---------- nav & render ---------- */
 function go(v){view=v;for(const b of document.querySelectorAll('nav button'))b.classList.toggle('on',b.dataset.v===v);for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id==='v-'+v);if(v==='prices')fillShop();renderAll();scrollTo(0,0)}
