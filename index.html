@@ -287,8 +287,10 @@ function renderCart(){
   $('#pcsHint').textContent=B.cart.some(c=>c.u==='kg')?'Count the clothes in kg loads too':'';
 }
 function renderBill(){renderBillTiles();renderCart()}
+const custAsked=new Set();
+async function getCust(ph,then){if(S.customers[ph]||!sb||!navigator.onLine||custAsked.has(ph))return;custAsked.add(ph);try{const{data}=await sb.from('docs').select('data').eq('path','customers/'+ph).limit(1);if(data&&data[0]){S.customers[ph]=data[0].data;then&&then()}}catch(e){custAsked.delete(ph)}}
 function custHint(){
-  const ph=$('#phone').value.replace(/\D/g,'');const c=S.customers[ph];
+  const ph=$('#phone').value.replace(/\D/g,'');const c=S.customers[ph];if(ph.length===10&&!c)getCust(ph,()=>{if($('#phone').value===ph)custHint()});
   if(ph.length===10&&c){
     if(!$('#cname').value)$('#cname').value=c.name||'';
     if(c.addr&&!$('#hdAddr').value){$('#hdAddr').value=c.addr;$('#hdMap').value=c.map||''}
@@ -534,7 +536,7 @@ async function backup(kind,btn){
     if(kind==='csv'){const head=['Bill no','Date','Customer','Phone','Items','Pieces','Subtotal','Discount','Total','Paid','Balance','Payment','Status','Delivery date','Delivered on'];
       const rows=os.map(o=>[o.no,ld(o.created),o.name,o.phone,o.items.map(it=>it.n+' ('+it.s+') '+fq(it).replace('× ','x')).join('; '),pcsOf(o),o.sub,o.disc,o.total,paid(o),bal(o),[...new Set((o.pays||[]).map(p=>p.m==='upi'?'UPI':'Cash'))].join('+'),o.status,o.due,o.deliveredAt?ld(o.deliveredAt):'']);
       dl('laundry-backup-'+stamp+'.csv',new Blob(['﻿'+[head,...rows].map(r=>r.map(csvq).join(',')).join('\r\n')],{type:'text/csv'}))}
-    else dl('laundry-full-backup-'+stamp+'.json',new Blob([JSON.stringify({savedAt:new Date().toISOString(),settings:S.settings,customers:S.customers,orders:os})],{type:'application/json'}));
+    else dl('laundry-full-backup-'+stamp+'.json',new Blob([JSON.stringify({savedAt:new Date().toISOString(),settings:S.settings,customers:Object.fromEntries((sb?await fetchRows(q=>q.eq('col','customers')):[]).map(r=>[r.path.slice(10),r.data]).concat(sb?[]:Object.entries(S.customers))),orders:os})],{type:'application/json'}));
     try{localStorage.setItem('laundry-last-backup',String(Date.now()))}catch(e){}bkInfo();toast('Backup downloaded ('+os.length+' bills)');
   }catch(e){toast('Backup failed. Try again.')}
   btn.disabled=false;btn.textContent=l;
@@ -585,7 +587,7 @@ function pickForm(){
   <label style="margin-top:8px">Google Maps link (optional)<input id="pMp" type="url" placeholder="Paste location link"></label>
   <label style="margin-top:8px">Note for delivery staff<input id="pNt" placeholder="e.g. after 5 pm"></label>
   <button class="pri big" style="margin-top:12px">Add to pickup list</button></form>`);
-  const ph=$('#pPh');ph.addEventListener('input',()=>{ph.value=ph.value.replace(/\D/g,'').slice(0,10);const c=S.customers[ph.value];if(ph.value.length===10&&c){if(!$('#pNm').value)$('#pNm').value=c.name||'';if(!$('#pAd').value)$('#pAd').value=c.addr||'';if(!$('#pMp').value)$('#pMp').value=c.map||''}});
+  const ph=$('#pPh');ph.addEventListener('input',()=>{ph.value=ph.value.replace(/\D/g,'').slice(0,10);const c=S.customers[ph.value];if(ph.value.length===10&&!c)getCust(ph.value,()=>ph.dispatchEvent(new Event('input')));if(ph.value.length===10&&c){if(!$('#pNm').value)$('#pNm').value=c.name||'';if(!$('#pAd').value)$('#pAd').value=c.addr||'';if(!$('#pMp').value)$('#pMp').value=c.map||''}});
   $('#pf').addEventListener('submit',async e=>{e.preventDefault();const phone=ph.value,addr=$('#pAd').value.trim(),map=$('#pMp').value.trim();
     if(phone.length!==10)return toast('Phone number should be 10 digits');if(!addr&&!map)return toast('Enter the address');
     const now=Date.now(),pk={id:'p'+now.toString(36),phone,name:$('#pNm').value.trim(),addr,map,note:$('#pNt').value.trim(),status:'waiting',created:now};
@@ -698,7 +700,7 @@ async function loadChanges(){
 async function loadAll(){
   const t0=new Date(Date.now()-120e3).toISOString();
   const since=new Date(Date.now()-DAYS*864e5).toISOString();
-  const rows=await fetchRows(q=>q.or(`col.in.(settings,customers),updated_at.gte.${since},data->>open.eq.true`));
+  const rows=await fetchRows(q=>q.or(`col.eq.settings,updated_at.gte.${since},data->>open.eq.true`));
   S.orders=[];S.bin=[];S.pickups={};S.customers={};S.settings={...DEF};for(const r of rows)apply(r.path,r.data,true);
   for(const w of Q)apply(w.path,w.data,true);
   if(view==='prices'&&!pDirty)fillShop();
