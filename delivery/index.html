@@ -86,7 +86,6 @@ body.rider nav,body.rider .view:not(#v-rider){display:none!important}body.rider{
 #v-rider .tabs{margin:4px 0 12px}
 </style><style>.csug{display:none;flex-direction:column;gap:4px;margin:6px 0}.csug.on{display:flex}.csug button{text-align:left;justify-content:flex-start;padding:8px 12px;min-height:44px}.csug small{color:var(--mute);margin-left:6px}</style>
 <style id="tagcss"></style>
-<style id="tagoff">[data-tags],label:has(#sTagW),label:has(#sTagH){display:none!important}</style>
 </head><body>
 <header><img id="logo" alt="" style="display:none;height:44px;width:auto;border-radius:8px;background:#fff;padding:3px"><h1 id="shopName">Laundry<small>Billing counter</small></h1><button id="instBtn" style="display:none;min-height:36px;padding:4px 12px;font-size:14px;background:#7bbb43;border-color:#7bbb43;color:#003a25">Install app</button><span id="sync">Loading…</span></header>
 <main>
@@ -342,7 +341,7 @@ $('#saveBill').addEventListener('click',async()=>{
   if(phone)putCust({phone,name,updated:now,...(hd?{addr,map}:{})});
   if(B.pick&&S.pickups[B.pick])putPick({...S.pickups[B.pick],status:'billed',billNo:no,billedAt:now});
   if(local)S.orders.sort((a,b)=>b.created-a.created);
-  resetBill();showOrder(o,true);
+  resetBill();showOrder(o,true);if(pcsOf(o)>0)printTags(o,Math.min(300,pcsOf(o)));
 });
 
 /* ---------- order modal ---------- */
