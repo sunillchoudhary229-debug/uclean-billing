@@ -84,7 +84,9 @@ nav button.on{color:var(--blue)}
 .st-wait{background:#fff3cd;color:#7a5600}.st-pick{background:#dff3d3;color:#1d5a12}.st-done{background:var(--soft);color:var(--mute)}
 body.rider nav,body.rider .view:not(#v-rider){display:none!important}body.rider{padding-bottom:20px}
 #v-rider .tabs{margin:4px 0 12px}
-</style><style id="tagcss"></style>
+</style><style>.csug{display:none;flex-direction:column;gap:4px;margin:6px 0}.csug.on{display:flex}.csug button{text-align:left;justify-content:flex-start;padding:8px 12px;min-height:44px}.csug small{color:var(--mute);margin-left:6px}</style>
+<style id="tagcss"></style>
+<style id="tagoff">[data-tags],label:has(#sTagW),label:has(#sTagH){display:none!important}</style>
 </head><body>
 <header><img id="logo" alt="" style="display:none;height:44px;width:auto;border-radius:8px;background:#fff;padding:3px"><h1 id="shopName">Laundry<small>Billing counter</small></h1><button id="instBtn" style="display:none;min-height:36px;padding:4px 12px;font-size:14px;background:#7bbb43;border-color:#7bbb43;color:#003a25">Install app</button><span id="sync">Loading…</span></header>
 <main>
@@ -95,6 +97,7 @@ body.rider nav,body.rider .view:not(#v-rider){display:none!important}body.rider{
     <label>Customer phone<input id="phone" type="tel" inputmode="numeric" maxlength="10" placeholder="10 digit mobile" autocomplete="off"></label>
     <label>Name<input id="cname" placeholder="Customer name" autocomplete="off"></label>
   </div>
+  <div id="custSug" class="csug"></div>
   <div class="hint" id="custInfo"></div>
   <div class="billgrid">
     <div>
@@ -298,7 +301,18 @@ function custHint(){
     $('#custInfo').innerHTML='Returning customer · '+os.length+' bills'+(due?` · <span class="due">${rs(due)} pending</span>`:'');
   }else $('#custInfo').textContent=ph.length===10?'New customer':'';
 }
-$('#phone').addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,10);custHint()});
+$('#phone').addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,10);custHint();sugFor(e.target.value.length<10?e.target.value:'')});
+$('#cname').addEventListener('input',e=>{if($('#phone').value.length<10)sugFor(e.target.value.trim())});
+let sugT=null,sugQ='';
+function sugFor(q){clearTimeout(sugT);sugQ=q;const box=$('#custSug');if(q.length<(/^\d+$/.test(q)?3:2)){box.classList.remove('on');box.innerHTML='';return}
+  const ql=q.toLowerCase(),num=/^\d+$/.test(q);
+  const local=()=>Object.values(S.customers).filter(c=>num?(c.phone||'').includes(q):(c.name||'').toLowerCase().includes(ql));
+  show(local());
+  if(sb&&navigator.onLine)sugT=setTimeout(async()=>{try{const{data}=await sb.from('docs').select('data').eq('col','customers').ilike(num?'data->>phone':'data->>name','%'+q.replace(/[%_,()]/g,'')+'%').limit(8);if(sugQ!==q)return;for(const r of data||[])if(r.data&&r.data.phone&&!S.customers[r.data.phone])S.customers[r.data.phone]=r.data;show(local())}catch(e){}},300);
+  function show(L){L=L.slice(0,8);box.innerHTML=L.map(c=>`<button type="button" data-cph="${esc(c.phone)}"><b>${esc(c.name||'No name')}</b><small>${esc(c.phone)}${c.addr?' · '+esc(c.addr):''}</small></button>`).join('');box.classList.toggle('on',L.length>0)}}
+$('#custSug').addEventListener('click',e=>{const b=e.target.closest('[data-cph]');if(!b)return;const c=S.customers[b.dataset.cph];if(!c)return;
+  $('#phone').value=c.phone;$('#cname').value=c.name||'';if(c.addr){$('#hdAddr').value=c.addr;$('#hdMap').value=c.map||''}
+  sugQ='';$('#custSug').classList.remove('on');$('#custSug').innerHTML='';custHint()});
 $('#svcTabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;B.svc=b.dataset.s;renderBillTiles()});
 $('#tiles').addEventListener('click',e=>{const b=e.target.closest('.tile');if(!b)return;const p=S.settings.prices.find(x=>x.id===b.dataset.id);if(!p)return;
   const c=B.cart.find(x=>x.id===p.id);if(c&&c.u!=='kg')c.q+=1;else if(c)return toast('Type the weight in the bill');else B.cart.push({id:p.id,n:p.n,s:p.s,r:+p.r,u:p.u||'pc',q:1});renderBill()});
@@ -309,7 +323,7 @@ $('#pcs').addEventListener('input',()=>{B.pcsSet=$('#pcs').value!==''});
 $('#pcs').parentElement.addEventListener('click',e=>{const b=e.target.closest('button[data-pc]');if(!b)return;e.preventDefault();$('#pcs').value=Math.max(0,(+$('#pcs').value||0)+ +b.dataset.pc)||'';B.pcsSet=true});
 $('#disc').addEventListener('input',()=>$('#tot').textContent=rs(billTotals().total));
 $('#payBtns').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;B.pay=b.dataset.p;for(const x of $('#payBtns').children)x.classList.toggle('on',x===b)});
-function resetBill(){B.cart=[];B.pay='cash';B.pcsSet=false;B.pick=null;$('#pcs').value='';$('#hd').checked=false;$('#hdAddr').value='';$('#hdMap').value='';$('#hdBox').classList.remove('on');$('#phone').value='';$('#cname').value='';$('#disc').value='';$('#due').value=plusDays(S.settings.days);for(const x of $('#payBtns').children)x.classList.toggle('on',x.dataset.p==='cash');custHint();renderBill()}
+function resetBill(){$('#custSug').classList.remove('on');$('#custSug').innerHTML='';B.cart=[];B.pay='cash';B.pcsSet=false;B.pick=null;$('#pcs').value='';$('#hd').checked=false;$('#hdAddr').value='';$('#hdMap').value='';$('#hdBox').classList.remove('on');$('#phone').value='';$('#cname').value='';$('#disc').value='';$('#due').value=plusDays(S.settings.days);for(const x of $('#payBtns').children)x.classList.toggle('on',x.dataset.p==='cash');custHint();renderBill()}
 $('#saveBill').addEventListener('click',async()=>{
   const phone=$('#phone').value.replace(/\D/g,''),name=$('#cname').value.trim();
   if(!B.cart.length)return toast('Add at least one item');
